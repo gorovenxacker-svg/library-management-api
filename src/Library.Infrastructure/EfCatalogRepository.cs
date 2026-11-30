@@ -135,6 +135,15 @@ public sealed class EfCatalogRepository(LibraryDbContext dbContext) : ICatalogRe
 
     private static bool IsInventoryNumberConstraint(DbUpdateException exception)
     {
+        if (exception.InnerException is Npgsql.PostgresException
+            {
+                SqlState: Npgsql.PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "IX_BookCopies_InventoryNumber"
+            })
+        {
+            return true;
+        }
+
         return exception.InnerException is SqliteException sqliteException
             && sqliteException.SqliteErrorCode == 19
             && sqliteException.SqliteExtendedErrorCode == 2067

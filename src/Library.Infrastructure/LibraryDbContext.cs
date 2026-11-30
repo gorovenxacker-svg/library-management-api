@@ -54,7 +54,7 @@ public sealed class LibraryDbContext(DbContextOptions<LibraryDbContext> options)
         modelBuilder.Entity<BookCopy>(entity =>
         {
             entity.HasKey(copy => copy.Id);
-            entity.Property(copy => copy.InventoryNumber).IsRequired().UseCollation("BINARY");
+            entity.Property(copy => copy.InventoryNumber).IsRequired().UseCollation(Database.IsNpgsql() ? "C" : "BINARY");
             entity.Property(copy => copy.Status).IsRequired();
             entity.Property(copy => copy.Version).IsRequired().IsConcurrencyToken();
             entity.HasIndex(copy => copy.InventoryNumber).IsUnique();
