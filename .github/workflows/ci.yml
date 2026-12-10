@@ -1,4 +1,5 @@
-name: Library API CI
+
+name: Library API CI-CD
 
 on:
   push:
@@ -9,6 +10,9 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
@@ -30,3 +34,31 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t library-api .
+
+  publish:
+    needs: build-and-test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/gorovenxacker-svg/library-management-api:lab3
+          labels: org.opencontainers.image.source=https://github.com/gorovenxacker-svg/library-management-api
