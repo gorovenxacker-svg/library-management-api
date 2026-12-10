@@ -1,0 +1,32 @@
+name: Library API CI
+
+on:
+  push:
+    branches: [main, feature/lab3-docker]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore LibraryManagement.sln
+
+      - name: Build
+        run: dotnet build LibraryManagement.sln -c Release --no-restore
+
+      - name: Run tests
+        run: dotnet test LibraryManagement.sln -c Release --no-build
+
+      - name: Build Docker image
+        run: docker build -t library-api .
