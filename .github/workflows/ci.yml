@@ -27,7 +27,6 @@ jobs:
           fi
 
   build-and-test:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
 
     permissions:
@@ -56,6 +55,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
+    needs: build-and-test
     runs-on: ubuntu-latest
 
     permissions:
