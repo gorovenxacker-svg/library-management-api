@@ -2,13 +2,13 @@
 name: Library API CI-CD
 
 on:
-  push:
-    branches: [main, feature/lab3-docker]
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, closed]
 
 jobs:
   build-and-test:
+    if: github.event.action != 'closed' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
 
     permissions:
@@ -27,17 +27,17 @@ jobs:
         run: dotnet restore LibraryManagement.sln
 
       - name: Build
-        run: dotnet build LibraryManagement.sln -c Release --no-restore
+        run: dotnet build LibraryManagement.sln --configuration Release --no-restore
 
-      - name: Run tests
-        run: dotnet test LibraryManagement.sln -c Release --no-build
+      - name: Run all tests
+        run: dotnet test LibraryManagement.sln --configuration Release --no-build
 
       - name: Build Docker image
         run: docker build -t library-api .
 
   publish:
     needs: build-and-test
-    if: github.event_name == 'push'
+    if: github.event.action == 'closed' && github.event.pull_request.merged == true
     runs-on: ubuntu-latest
 
     permissions:
@@ -45,8 +45,23 @@ jobs:
       packages: write
 
     steps:
-      - name: Checkout repository
+      - name: Checkout merged repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Validate PR title and prepare image name
+        id: metadata
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [[ ! "$PR_TITLE" =~ ^(SCRUM-[0-9]+)([[:space:]]|$) ]]; then
+            echo "PR title must start with a Jira key such as SCRUM-31." >&2
+            exit 1
+          fi
+          echo "issue_key=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "image_name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -60,5 +75,29 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/gorovenxacker-svg/library-management-api:lab3
+          tags: |
+            ${{ steps.metadata.outputs.image_name }}:latest
+            ${{ steps.metadata.outputs.image_name }}:${{ github.event.pull_request.merge_commit_sha }}
           labels: org.opencontainers.image.source=https://github.com/gorovenxacker-svg/library-management-api
+
+      - name: Comment on Jira story
+        env:
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          ISSUE_KEY: ${{ steps.metadata.outputs.issue_key }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          IMAGE_NAME: ${{ steps.metadata.outputs.image_name }}
+        run: |
+          payload=$(jq -n \
+            --arg pr_url "$PR_URL" \
+            --arg image "$IMAGE_NAME" \
+            '{body:{version:1,type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"Pull Request успішно злито: "},{type:"text",text:$pr_url,marks:[{type:"link",attrs:{href:$pr_url}}]},{type:"text",text:". Docker image: "},{type:"text",text:$image}]}]}}')
+          curl --fail-with-body --silent --show-error \
+            --user "$JIRA_EMAIL:$JIRA_API_TOKEN" \
+            --header "Accept: application/json" \
+            --header "Content-Type: application/json" \
+            --request POST \
+            --data "$payload" \
+            "${JIRA_BASE_URL%/}/rest/api/3/issue/$ISSUE_KEY/comment" \
+            --output /dev/null
