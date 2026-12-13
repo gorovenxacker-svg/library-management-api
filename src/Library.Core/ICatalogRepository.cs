@@ -18,6 +18,8 @@ public interface ICatalogRepository
 
     Task<IReadOnlyList<BookCopy>> GetBookCopiesAsync();
 
+    Task<IReadOnlyList<BookCopy>> GetBookCopiesForBookAsync(Guid bookId);
+
     Task<Reader?> GetReaderAsync(Guid id);
 
     Task<Loan?> GetLoanAsync(Guid id);

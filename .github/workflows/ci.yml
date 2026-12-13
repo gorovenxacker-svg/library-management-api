@@ -2,12 +2,30 @@
 name: Library API CI-CD
 
 on:
-  push:
-    branches: [main, feature/lab3-docker]
   pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+  push:
     branches: [main]
 
 jobs:
+  validate-pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ ! "$PR_TITLE" =~ ^(SCRUM-[0-9]+)([[:space:]]|$) ]]; then
+            echo "PR title must start with a Jira key such as SCRUM-31." >&2
+            exit 1
+          fi
+
   build-and-test:
     runs-on: ubuntu-latest
 
@@ -27,28 +45,60 @@ jobs:
         run: dotnet restore LibraryManagement.sln
 
       - name: Build
-        run: dotnet build LibraryManagement.sln -c Release --no-restore
+        run: dotnet build LibraryManagement.sln --configuration Release --no-restore
 
-      - name: Run tests
-        run: dotnet test LibraryManagement.sln -c Release --no-build
+      - name: Run all tests
+        run: dotnet test LibraryManagement.sln --configuration Release --no-build
 
       - name: Build Docker image
         run: docker build -t library-api .
 
   publish:
-    needs: build-and-test
     if: github.event_name == 'push'
+    needs: build-and-test
     runs-on: ubuntu-latest
 
     permissions:
       contents: read
       packages: write
+      pull-requests: read
 
     steps:
-      - name: Checkout repository
+      - name: Checkout pushed commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Find merged PR and prepare image name
+        id: metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          pull_requests=$(gh api "repos/$REPOSITORY/commits/$COMMIT_SHA/pulls")
+          merged_pr=$(jq -cer --arg sha "$COMMIT_SHA" \
+            '[.[] | select(.merged_at != null and .merge_commit_sha == $sha)] | if length == 1 then .[0] else empty end' \
+            <<< "$pull_requests") || {
+              echo "No unique merged PR found for this commit; skipping publication."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            }
+
+          pr_title=$(jq -r '.title' <<< "$merged_pr")
+          if [[ ! "$pr_title" =~ ^(SCRUM-[0-9]+)([[:space:]]|$) ]]; then
+            echo "Merged PR title must start with a Jira key such as SCRUM-31." >&2
+            exit 1
+          fi
+
+          issue_key=${BASH_REMATCH[1]}
+          pr_number=$(jq -r '.number' <<< "$merged_pr")
+          echo "issue_key=$issue_key" >> "$GITHUB_OUTPUT"
+          echo "pr_url=https://github.com/$REPOSITORY/pull/$pr_number" >> "$GITHUB_OUTPUT"
+          echo "image_name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Login to GHCR
+        if: steps.metadata.outputs.skip != 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -56,9 +106,35 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and publish Docker image
+        if: steps.metadata.outputs.skip != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
-          tags: ghcr.io/gorovenxacker-svg/library-management-api:lab3
+          tags: |
+            ${{ steps.metadata.outputs.image_name }}:latest
+            ${{ steps.metadata.outputs.image_name }}:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/gorovenxacker-svg/library-management-api
+
+      - name: Comment on Jira story
+        if: steps.metadata.outputs.skip != 'true'
+        env:
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          ISSUE_KEY: ${{ steps.metadata.outputs.issue_key }}
+          PR_URL: ${{ steps.metadata.outputs.pr_url }}
+          IMAGE_NAME: ${{ steps.metadata.outputs.image_name }}
+        run: |
+          payload=$(jq -n \
+            --arg pr_url "$PR_URL" \
+            --arg image "$IMAGE_NAME" \
+            '{body:{version:1,type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"Pull Request успішно злито: "},{type:"text",text:$pr_url,marks:[{type:"link",attrs:{href:$pr_url}}]},{type:"text",text:". Docker image: "},{type:"text",text:$image}]}]}}')
+          curl --fail-with-body --silent --show-error \
+            --user "$JIRA_EMAIL:$JIRA_API_TOKEN" \
+            --header "Accept: application/json" \
+            --header "Content-Type: application/json" \
+            --request POST \
+            --data "$payload" \
+            "${JIRA_BASE_URL%/}/rest/api/3/issue/$ISSUE_KEY/comment" \
+            --output /dev/null

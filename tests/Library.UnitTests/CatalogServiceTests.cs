@@ -339,6 +339,12 @@ public class CatalogServiceTests
             return Task.FromResult<IReadOnlyList<BookCopy>>(BookCopies);
         }
 
+        public Task<IReadOnlyList<BookCopy>> GetBookCopiesForBookAsync(Guid bookId)
+        {
+            return Task.FromResult<IReadOnlyList<BookCopy>>(
+                BookCopies.Where(copy => copy.Book.Id == bookId).ToList());
+        }
+
         public Task<Reader?> GetReaderAsync(Guid id)
         {
             return Task.FromResult(Readers.FirstOrDefault(reader => reader.Id == id));

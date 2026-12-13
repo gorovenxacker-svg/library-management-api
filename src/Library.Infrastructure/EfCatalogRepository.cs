@@ -88,6 +88,14 @@ public sealed class EfCatalogRepository(LibraryDbContext dbContext) : ICatalogRe
             .OrderBy(copy => copy.InventoryNumber)
             .ToListAsync();
 
+    public async Task<IReadOnlyList<BookCopy>> GetBookCopiesForBookAsync(Guid bookId) =>
+        await dbContext.BookCopies
+            .AsNoTracking()
+            .Include(copy => copy.Book)
+            .Where(copy => copy.Book.Id == bookId)
+            .OrderBy(copy => copy.InventoryNumber)
+            .ToListAsync();
+
     public Task<bool> InventoryNumberExistsAsync(string inventoryNumber) =>
         dbContext.BookCopies.AnyAsync(copy => copy.InventoryNumber == inventoryNumber);
 
