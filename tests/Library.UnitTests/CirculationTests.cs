@@ -187,6 +187,7 @@ public sealed class CirculationTests
         public Task<IReadOnlyList<Book>> GetBooksAsync() => Task.FromResult<IReadOnlyList<Book>>(Books);
         public Task<BookCopy?> GetBookCopyAsync(Guid id) => Task.FromResult(BookCopies.FirstOrDefault(x => x.Id == id));
         public Task<IReadOnlyList<BookCopy>> GetBookCopiesAsync() => Task.FromResult<IReadOnlyList<BookCopy>>(BookCopies);
+        public Task<IReadOnlyList<BookCopy>> GetBookCopiesForBookAsync(Guid bookId) => Task.FromResult<IReadOnlyList<BookCopy>>(BookCopies.Where(x => x.Book.Id == bookId).ToList());
         public Task<Reader?> GetReaderAsync(Guid id) => Task.FromResult(Readers.FirstOrDefault(x => x.Id == id));
         public Task<Loan?> GetLoanAsync(Guid id) => Task.FromResult(Loans.FirstOrDefault(x => x.Id == id));
         public Task<IReadOnlyList<Loan>> GetLoansForReaderAsync(Guid readerId) => Task.FromResult<IReadOnlyList<Loan>>(Loans.Where(x => x.Reader.Id == readerId).ToList());

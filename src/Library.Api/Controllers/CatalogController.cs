@@ -118,6 +118,20 @@ public sealed class CatalogController(
         return book is null ? NotFound() : Ok(ToResponse(book));
     }
 
+    [HttpGet("books/{bookId:guid}/copies")]
+    [ProducesResponseType(typeof(IReadOnlyList<BookCopyResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<BookCopyResponse>>> GetBookCopies(Guid bookId)
+    {
+        if (await repository.GetBookAsync(bookId) is null)
+        {
+            return NotFound();
+        }
+
+        var copies = await repository.GetBookCopiesForBookAsync(bookId);
+        return Ok(copies.Select(ToResponse).ToList());
+    }
+
     [HttpPost("books/{bookId:guid}/copies")]
     public async Task<ActionResult<BookCopyResponse>> AddCopy(Guid bookId, CreateBookCopyRequest request)
     {
